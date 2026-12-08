@@ -23,8 +23,7 @@ int main() {
     long double number = 0;
     std::int64_t integer = 0;
     bool boolean = false;
-    const char literal[] = "1.25";
-    if (classify_scalar::classify_scalar(literal, literal + 4,
+    if (classify_scalar::classify_scalar("1.25",
             classify_scalar::output_refs(number, integer, boolean)) != classify_scalar::scalar_float
             || number != 2.5)
         return 4;

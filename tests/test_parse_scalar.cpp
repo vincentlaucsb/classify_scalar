@@ -4,6 +4,7 @@
 #include <classify_scalar.hpp>
 
 #include <cstdint>
+#include <string>
 #include <type_traits>
 
 static_assert(std::is_same<
@@ -140,4 +141,80 @@ TEST_CASE("explicit float parser accepts runtime decimal symbols") {
     CHECK_FALSE(parse_float_literal("3;14", floating, ';'));
     CHECK_FALSE(parse_float_literal("+", floating));
     CHECK_FALSE(classify_scalar::parse_float(static_cast<const char*>(nullptr), static_cast<const char*>(nullptr), floating));
+}
+
+TEST_CASE("typed prefixes advance to the first unconsumed byte") {
+    const char input[] = "+1.25e2,FalSE,1970-01-01T01:00:00.125+01:00,TRUE";
+    const char* cursor = input;
+    const char* end = input + sizeof(input) - 1;
+    double amount = 0;
+    bool flag = true;
+    std::uint64_t timestamp = 42;
+    REQUIRE(classify_scalar::parse_float_prefix(cursor, end, amount));
+    CHECK(amount == 125);
+    REQUIRE(cursor < end);
+    REQUIRE(*cursor == ',');
+    ++cursor;
+    REQUIRE(classify_scalar::parse_bool_prefix(cursor, end, flag));
+    CHECK_FALSE(flag);
+    REQUIRE(cursor < end);
+    REQUIRE(*cursor == ',');
+    ++cursor;
+    REQUIRE(classify_scalar::parse_timestamp_prefix(cursor, end, timestamp));
+    CHECK(timestamp == 125);
+    REQUIRE(cursor < end);
+    REQUIRE(*cursor == ',');
+    ++cursor;
+    REQUIRE(classify_scalar::parse_bool_prefix(cursor, end, flag));
+    CHECK(flag);
+    CHECK(cursor == end);
+}
+
+TEST_CASE("date and time prefixes respect the timestamp grammar without swallowing delimiters") {
+    for (const std::string input : {"1970-01-02,", "1970-01-02T00:00,", "1970-01-02T00:00:00Z,",
+            "1970-01-02T01:00+0100,", "1970-01-01T23:00-01:00,"}) {
+        CAPTURE(input);
+        const char* cursor = input.data();
+        const char* last = cursor + input.size();
+        std::uint64_t value = 0;
+        REQUIRE(classify_scalar::parse_timestamp_prefix(cursor, last, value));
+        CHECK(value == 86400000);
+        CHECK(cursor == last - 1);
+        CHECK_FALSE(classify_scalar::parse_scalar<classify_scalar::scalar_timestamp>(input.data(), last, value));
+    }
+}
+
+TEST_CASE("unsuccessful prefix reads preserve both outputs") {
+    for (const std::string input : {"", " 1", "-", ".", "NaN", "inf", "+-2", "1e309", "1969-12-31,",
+            "2023-02-29,", "2000-01-01T", "2000-01-01T01:01:00+", "2000-01-01T01:01:00+12:6", "fals"}) {
+        CAPTURE(input);
+        const char* cursor = input.data();
+        const char* last = cursor + input.size();
+        bool flag = true;
+        std::uint64_t timestamp = 13;
+        CHECK_FALSE(classify_scalar::parse_bool_prefix(cursor, last, flag));
+        CHECK_FALSE(classify_scalar::parse_timestamp_prefix(cursor, last, timestamp));
+        CHECK(flag);
+        CHECK(timestamp == 13);
+        CHECK(cursor == input.data());
+        if (input.size() < 10) {
+            double amount = 5;
+            CHECK_FALSE(classify_scalar::parse_float_prefix(cursor, last, amount));
+            CHECK(amount == 5);
+            CHECK(cursor == input.data());
+        }
+    }
+}
+
+TEST_CASE("the floating prefix length limit applies to the token alone") {
+    std::string input = "1.5," + std::string(4097, '0');
+    const char* cursor = input.data();
+    const char* last = cursor + input.size();
+    double value = 0;
+    REQUIRE(classify_scalar::parse_float_prefix(cursor, last, value));
+    REQUIRE(cursor == input.data() + 3);
+    ++cursor;
+    CHECK_FALSE(classify_scalar::parse_float_prefix(cursor, last, value));
+    CHECK(cursor == input.data() + 4);
+    CHECK(value == 1.5);
 }

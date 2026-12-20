@@ -114,7 +114,7 @@ because the natural home is `std::uint64_t`. `scalar_bigint` remains
 classification-only because the built-in path deliberately avoids allocating or
 storing the full integer.
 
-### Reading an integer from a larger buffer
+### Reading scalars from a larger buffer
 
 When the field end is unknown, `parse_integer_prefix` reads an optional
 sign and decimal digits into a signed integer. It leaves the cursor on
@@ -133,8 +133,20 @@ if (classify_scalar::parse_integer_prefix(cursor, end, value)
 }
 ```
 
-The function skips no whitespace. Missing digits or an out-of-range
-value leave both the cursor and destination unchanged.
+The same cursor contract applies to these functions.
+
+| Function | Destination | Accepted input |
+|---|---|---|
+| `parse_integer_prefix` | Signed integer | Decimal digits with an optional sign |
+| `parse_float_prefix` | `double` | Finite decimal number with optional exponent and dot separator |
+| `parse_bool_prefix` | `bool` | Case-insensitive `true` or `false` |
+| `parse_timestamp_prefix` | `std::uint64_t` | ISO date or date-time converted to UTC Unix milliseconds |
+
+These functions skip no whitespace. Failure leaves the cursor and
+destination unchanged. Use a trial cursor and value when a field may
+need a different grammar, such as a quoted number or hexadecimal integer.
+A custom floating-point backend must support prefix parsing to use
+`parse_float_prefix` and report the first unconsumed byte in `ptr`.
 
 ## Extending the Classifier/Parser
 

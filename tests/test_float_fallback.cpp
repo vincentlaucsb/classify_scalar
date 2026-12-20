@@ -130,3 +130,17 @@ TEST_CASE("fallback floating parser rejects malformed exponents") {
         CHECK_FALSE(classify_scalar::parse_float(literal, literal + std::strlen(literal), parsed));
     }
 }
+
+TEST_CASE("the bundled float parser stops at a token boundary") {
+    const char input[] = "-1.25e+2,3.5eX";
+    const char* cursor = input;
+    const char* last = input + sizeof(input) - 1;
+    double value = 0;
+    REQUIRE(classify_scalar::parse_float_prefix(cursor, last, value));
+    CHECK(value == -125);
+    REQUIRE(cursor == input + 8);
+    ++cursor;
+    REQUIRE(classify_scalar::parse_float_prefix(cursor, last, value));
+    CHECK(value == 3.5);
+    CHECK(cursor == last - 2);
+}

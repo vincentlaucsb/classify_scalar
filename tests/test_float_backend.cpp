@@ -29,5 +29,9 @@ int main() {
         return 4;
     if (classify_scalar::classify_scalar("1e309") != classify_scalar::scalar_bigfloat)
         return 5;
+    const char input[] = "1.25x";
+    const char* cursor = input;
+    if (!classify_scalar::parse_float_prefix(cursor, input + 5, value) || value != 2.5 || cursor != input + 4)
+        return 6;
     return 0;
 }

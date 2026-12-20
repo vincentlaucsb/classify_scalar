@@ -826,7 +826,8 @@ CLASSIFY_SCALAR_FORCE_INLINE std::int64_t days_from_civil(int year, const int mo
 CLASSIFY_SCALAR_FORCE_INLINE bool parse_iso_timestamp(
     const char* first,
     const char* last,
-    std::uint64_t* out = nullptr) noexcept {
+    std::uint64_t* out = nullptr,
+    const char** next = nullptr) noexcept {
     if (last - first < 10)
         return false;
 
@@ -850,12 +851,9 @@ CLASSIFY_SCALAR_FORCE_INLINE bool parse_iso_timestamp(
     int timezone_hour = 0;
     int timezone_minute = 0;
     const char* current = first + 10;
-    if (current != last) {
-        if (ascii_lower_chars[static_cast<unsigned char>(*current)] != 't')
-            return false;
-
+    if (current != last && ascii_lower_chars[static_cast<unsigned char>(*current)] == 't') {
         ++current;
-        if (current + 5 > last || current[2] != ':')
+        if (last - current < 5 || current[2] != ':')
             return false;
 
         if (!parse_digits<2>(current, hour) || !parse_digits<2>(current + 3, minute))
@@ -867,7 +865,7 @@ CLASSIFY_SCALAR_FORCE_INLINE bool parse_iso_timestamp(
         current += 5;
         if (current != last && *current == ':') {
             ++current;
-            if (current + 2 > last)
+            if (last - current < 2)
                 return false;
 
             if (!parse_digits<2>(current, second) || second > 59)
@@ -895,19 +893,16 @@ CLASSIFY_SCALAR_FORCE_INLINE bool parse_iso_timestamp(
         if (current != last) {
             if (ascii_lower_chars[static_cast<unsigned char>(*current)] == 'z') {
                 ++current;
-            } else {
-                if (*current != '+' && *current != '-')
-                    return false;
-
+            } else if (*current == '+' || *current == '-') {
                 timezone_sign = *current == '+' ? 1 : -1;
-                if (current + 6 == last && current[3] == ':') {
+                if (last - current >= 6 && current[3] == ':') {
                     if (!parse_digits<2>(current + 1, timezone_hour) || !parse_digits<2>(current + 4, timezone_minute))
                         return false;
-                    current = last;
-                } else if (current + 5 == last) {
+                    current += 6;
+                } else if (last - current >= 5) {
                     if (!parse_digits<2>(current + 1, timezone_hour) || !parse_digits<2>(current + 3, timezone_minute))
                         return false;
-                    current = last;
+                    current += 5;
                 } else {
                     return false;
                 }
@@ -916,11 +911,10 @@ CLASSIFY_SCALAR_FORCE_INLINE bool parse_iso_timestamp(
                     return false;
             }
         }
-
-        if (current != last)
-            return false;
     }
 
+    if (!next && current != last)
+        return false;
     if (!out)
         return true;
 
@@ -942,6 +936,8 @@ CLASSIFY_SCALAR_FORCE_INLINE bool parse_iso_timestamp(
         return false;
 
     *out = static_cast<std::uint64_t>(timestamp);
+    if (next)
+        *next = current;
     return true;
 }
 
@@ -1099,7 +1095,8 @@ enum class floating_parse_status {
 CLASSIFY_SCALAR_FORCE_INLINE floating_parse_status parse_floating_exponent(
     const char*& current,
     const char* last,
-    int* out) noexcept {
+    int* out,
+    bool prefix = false) noexcept {
     assert(current != last);
     assert(*current == 'e' || *current == 'E');
 
@@ -1124,7 +1121,7 @@ CLASSIFY_SCALAR_FORCE_INLINE floating_parse_status parse_floating_exponent(
         ++current;
     }
 
-    if (current != last)
+    if (!prefix && current != last)
         return floating_parse_status::invalid;
 
     if (exponent > 500)
@@ -1137,7 +1134,8 @@ CLASSIFY_SCALAR_FORCE_INLINE floating_parse_status parse_floating_exponent(
 template<char DecimalSymbol>
 CLASSIFY_SCALAR_FORCE_INLINE floating_parse_status parse_floating_ascii(
     const parse_state& state,
-    double* out) noexcept {
+    double* out,
+    const char** next = nullptr) noexcept {
     const char* current = state.numeric_first;
     const char* last = state.last;
     assert(current != last);
@@ -1191,12 +1189,17 @@ CLASSIFY_SCALAR_FORCE_INLINE floating_parse_status parse_floating_ascii(
         return floating_parse_status::invalid;
 
     if (current != last && (*current == 'e' || *current == 'E')) {
-        const floating_parse_status exponent_status = parse_floating_exponent(current, last, &exponent);
-        if (exponent_status != floating_parse_status::parsed)
-            return exponent_status;
+        const char* digit = current + 1;
+        if (digit != last && (*digit == '+' || *digit == '-'))
+            ++digit;
+        if (!next || (digit != last && ascii_digits[static_cast<unsigned char>(*digit)])) {
+            const floating_parse_status status = parse_floating_exponent(current, last, &exponent, next != nullptr);
+            if (status != floating_parse_status::parsed)
+                return status;
+        }
     }
 
-    if (current != last)
+    if (!next && current != last)
         return floating_parse_status::invalid;
 
     if (exponent > 308 || exponent < -308)
@@ -1212,6 +1215,8 @@ CLASSIFY_SCALAR_FORCE_INLINE floating_parse_status parse_floating_ascii(
 
     if (out)
         *out = as_double;
+    if (next)
+        *next = current;
 
     return floating_parse_status::parsed;
 }
@@ -1220,14 +1225,15 @@ CLASSIFY_SCALAR_FORCE_INLINE floating_parse_status parse_floating_ascii(
 CLASSIFY_SCALAR_FORCE_INLINE floating_parse_status parse_floating_from_chars(
     const char* first,
     const char* last,
-    double* out) noexcept {
+    double* out,
+    const char** next = nullptr) noexcept {
     double parsed = 0;
 #ifdef CLASSIFY_SCALAR_FLOAT_BACKEND_HEADER
     const auto result = CLASSIFY_SCALAR_FLOAT_FROM_CHARS(first, last, parsed);
 #else
     const auto result = std::from_chars(first, last, parsed);
 #endif
-    if (result.ptr != last)
+    if (!next && result.ptr != last)
         return floating_parse_status::invalid;
     if (result.ec == std::errc::result_out_of_range || !std::isfinite(parsed))
         return floating_parse_status::bigfloat;
@@ -1236,6 +1242,8 @@ CLASSIFY_SCALAR_FORCE_INLINE floating_parse_status parse_floating_from_chars(
 
     if (out)
         *out = parsed;
+    if (next)
+        *next = result.ptr;
 
     return floating_parse_status::parsed;
 }
@@ -1844,6 +1852,58 @@ CLASSIFY_SCALAR_FORCE_INLINE bool parse_scalar(
     const char (&value)[Size],
     typename detail::scalar_home<Kind>::type& out) noexcept {
     return parse_scalar<Kind, TrimAsciiWhitespace>(value, value + Size - 1, out);
+}
+
+/// Read a case-insensitive true or false without consuming its delimiter.
+CLASSIFY_SCALAR_FORCE_INLINE bool parse_bool_prefix(
+    const char*& cursor, const char* last, bool& out) noexcept {
+    if (!cursor || !last || cursor >= last)
+        return false;
+    if (last - cursor >= 4 && detail::parsing::parse_true(cursor, cursor + 4, &out))
+        cursor += 4;
+    else if (last - cursor >= 5 && detail::parsing::parse_false(cursor, cursor + 5, &out))
+        cursor += 5;
+    else
+        return false;
+    return true;
+}
+
+/// Read an ISO date or date-time as milliseconds since the Unix epoch.
+CLASSIFY_SCALAR_FORCE_INLINE bool parse_timestamp_prefix(
+    const char*& cursor, const char* last, std::uint64_t& out) noexcept {
+    return cursor && last && cursor < last &&
+        detail::parsing_timestamp::parse_iso_timestamp(cursor, last, &out, &cursor);
+}
+
+/// Read a finite decimal number with a dot separator and optional exponent.
+/// On failure both the destination and the input pointer are unchanged.
+CLASSIFY_SCALAR_FORCE_INLINE bool parse_float_prefix(
+    const char*& cursor, const char* last, double& out) noexcept {
+    if (!cursor || !last || cursor >= last)
+        return false;
+    detail::parse_state state(cursor, last);
+    const char* digits = detail::parsing::apply_leading_sign(state);
+    if (digits == last || (!detail::ascii_digits[static_cast<unsigned char>(*digits)] && *digits != '.'))
+        return false;
+
+    // Keep one extra byte to distinguish a valid maximum-length number
+    // from a longer token without scanning the rest of a large buffer.
+    if (last - state.numeric_first > 4096)
+        state.last = state.numeric_first + 4097;
+    const char* next = state.numeric_first;
+    double value = 0;
+#if defined(CLASSIFY_SCALAR_FLOAT_BACKEND_HEADER) || defined(CLASSIFY_SCALAR_HAS_STD_FLOAT_FROM_CHARS)
+    const auto status = detail::floating::parse_floating_from_chars(
+        state.numeric_first, state.last, &value, &next);
+#else
+    const auto status = detail::floating::parse_floating_ascii<'.'>(state, &value, &next);
+#endif
+    if (status != detail::floating::floating_parse_status::parsed ||
+            next == state.numeric_first || next - state.numeric_first > 4096)
+        return false;
+    out = value;
+    cursor = next;
+    return true;
 }
 
 /// Parse an optional sign and one or more decimal digits at cursor.

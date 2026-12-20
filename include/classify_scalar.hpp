@@ -1,5 +1,5 @@
 /*
-classify_scalar, version 1.1.3
+classify_scalar, version 1.1.4
 https://github.com/vincentlaucsb/classify_scalar
 
 MIT License
@@ -28,7 +28,7 @@ SOFTWARE.
 #pragma once
 
 #if defined(CLASSIFY_SCALAR_VERSION)
-#if CLASSIFY_SCALAR_VERSION >= 10103
+#if CLASSIFY_SCALAR_VERSION >= 10104
 #define CLASSIFY_SCALAR_SKIP_HEADER
 #else
 #error "A newer classify_scalar.hpp was included after an older copy. Include the newest copy first."
@@ -36,8 +36,8 @@ SOFTWARE.
 #else
 #define CLASSIFY_SCALAR_VERSION_MAJOR 1
 #define CLASSIFY_SCALAR_VERSION_MINOR 1
-#define CLASSIFY_SCALAR_VERSION_PATCH 3
-#define CLASSIFY_SCALAR_VERSION 10103
+#define CLASSIFY_SCALAR_VERSION_PATCH 4
+#define CLASSIFY_SCALAR_VERSION 10104
 #endif
 
 #ifndef CLASSIFY_SCALAR_SKIP_HEADER
@@ -976,9 +976,10 @@ CLASSIFY_SCALAR_FORCE_INLINE integer_parse_result finish_signed_integer(
     return integer_parse_valid;
 }
 
+template<bool AllowPrefix = false>
 CLASSIFY_SCALAR_FORCE_INLINE integer_parse_result parse_integer_digits(
     const parse_state& state,
-    const char* first,
+    const char*& first,
     const char* last,
     const unsigned base,
     std::int64_t* out) noexcept {
@@ -986,10 +987,14 @@ CLASSIFY_SCALAR_FORCE_INLINE integer_parse_result parse_integer_digits(
 
     const std::uint64_t limit = signed_integer_limits[state.sign];
     std::uint64_t acc = 0;
-    for (const char* current = first; current != last; ++current) {
+    const char* current = first;
+    for (; current != last; ++current) {
         const unsigned char digit = digit_values[static_cast<unsigned char>(*current)];
-        if (digit >= base)
-            return integer_parse_invalid;
+        if (digit >= base) {
+            if (!AllowPrefix || current == first)
+                return integer_parse_invalid;
+            break;
+        }
 
         // Precomputing cutoff/cutlim looked cleaner but was measurably slower on MSVC.
         if (acc > (limit - digit) / base)
@@ -998,6 +1003,7 @@ CLASSIFY_SCALAR_FORCE_INLINE integer_parse_result parse_integer_digits(
         acc = (acc * base) + digit;
     }
 
+    first = current;
     return finish_signed_integer(state, acc, limit, out);
 }
 
@@ -1838,6 +1844,35 @@ CLASSIFY_SCALAR_FORCE_INLINE bool parse_scalar(
     const char (&value)[Size],
     typename detail::scalar_home<Kind>::type& out) noexcept {
     return parse_scalar<Kind, TrimAsciiWhitespace>(value, value + Size - 1, out);
+}
+
+/// Parse an optional sign and one or more decimal digits at cursor.
+/// Success leaves cursor on the first non-digit or last. The caller
+/// checks that boundary before accepting a complete field. No whitespace
+/// is skipped. Invalid input and overflow leave cursor and out unchanged.
+template<typename IntegerType>
+CLASSIFY_SCALAR_FORCE_INLINE typename std::enable_if<
+    std::is_integral<IntegerType>::value && std::is_signed<IntegerType>::value,
+    bool>::type parse_integer_prefix(
+    const char*& cursor,
+    const char* last,
+    IntegerType& out) noexcept {
+    if (!cursor || !last || cursor >= last)
+        return false;
+
+    detail::parse_state state(cursor, last);
+    const char* digits = detail::parsing::apply_leading_sign(state);
+    std::int64_t value = 0;
+    if (digits == last || detail::parsing::parse_integer_digits<true>(
+            state, digits, last, 10U, &value) != detail::parsing::integer_parse_valid)
+        return false;
+    if (value < (std::numeric_limits<IntegerType>::min)()
+            || value > (std::numeric_limits<IntegerType>::max)())
+        return false;
+
+    out = static_cast<IntegerType>(value);
+    cursor = digits;
+    return true;
 }
 
 /// Parse a signed integer directly into the requested C++ integer type.

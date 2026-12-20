@@ -114,6 +114,28 @@ because the natural home is `std::uint64_t`. `scalar_bigint` remains
 classification-only because the built-in path deliberately avoids allocating or
 storing the full integer.
 
+### Reading an integer from a larger buffer
+
+When the field end is unknown, `parse_integer_prefix` reads an optional
+sign and decimal digits into a signed integer. It leaves the cursor on
+the first non-digit or at the end of the buffer. Check the boundary
+before accepting the value. For example, `12.5` yields `12` followed by
+a period, so a caller expecting a comma can retry from the original input.
+
+```cpp
+const char input[] = "-42,7";
+const char* cursor = input;
+const char* end = input + sizeof(input) - 1;
+int value = 0;
+if (classify_scalar::parse_integer_prefix(cursor, end, value)
+        && cursor != end && *cursor == ',') {
+    ++cursor; // value is -42 and cursor now points to 7.
+}
+```
+
+The function skips no whitespace. Missing digits or an out-of-range
+value leave both the cursor and destination unchanged.
+
 ## Extending the Classifier/Parser
 
 To add a custom scalar type, define:

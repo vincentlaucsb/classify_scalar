@@ -83,6 +83,13 @@ void test_null_string_and_trimming() {
 }
 
 void test_signed_integer_classification() {
+    const char text[] = "-42,7";
+    const char* cursor = text;
+    int value = 0;
+    CHECK(classify_scalar::parse_integer_prefix(cursor, text + sizeof(text) - 1, value));
+    CHECK(value == -42);
+    CHECK(cursor == text + 3);
+
     long double number = 0;
     std::int64_t integer = 0;
     bool boolean = false;

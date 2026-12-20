@@ -308,7 +308,21 @@ linking a C++17 call. Other build systems can define
 probe. Without an override, the header uses `__cpp_lib_to_chars >= 201611L`.
 Early GCC 11 libraries without this feature macro use the fallback in standalone
 header mode unless the build supplies a positive probe result. Defining
-`CLASSIFY_SCALAR_DISABLE_STD_FLOAT_FROM_CHARS` always takes precedence.
+`CLASSIFY_SCALAR_DISABLE_STD_FLOAT_FROM_CHARS` disables the standard-library
+backend.
+
+To use an external floating-point converter in C++11 or newer, define
+`CLASSIFY_SCALAR_FLOAT_BACKEND_HEADER` to the quoted or angle-bracket header name
+before including `classify_scalar.hpp`. The adapter header must define
+`CLASSIFY_SCALAR_FLOAT_FROM_CHARS(first, last, value)` as a non-throwing call that
+converts a dot-decimal `[first, last)` span to a `double`. The result must expose
+`ptr` and `ec` with the same meaning as `std::from_chars`, including
+`std::errc::result_out_of_range` when conversion exceeds the representable
+range. Scalar inference still checks its literal grammar, and conversion with a
+custom decimal separator normalizes the separator before calling the adapter.
+The adapter takes precedence over standard-library detection and the bundled
+fallback. Use the same configuration in every translation unit that includes
+the classifier.
 
 ### Maintaining vendored releases
 

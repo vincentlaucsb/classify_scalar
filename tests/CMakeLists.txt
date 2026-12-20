@@ -115,3 +115,17 @@ classify_scalar_enable_test_warnings(classify_scalar_cxx20_concepts)
 classify_scalar_enable_test_coverage(classify_scalar_cxx20_concepts)
 
 add_test(NAME classify_scalar_cxx20_concepts COMMAND classify_scalar_cxx20_concepts)
+
+foreach(standard IN ITEMS 11 17)
+    set(target classify_scalar_float_backend_cxx${standard})
+    add_executable(${target} test_float_backend.cpp)
+    target_link_libraries(${target} PRIVATE classify_scalar::classify_scalar)
+    target_include_directories(${target} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    set_target_properties(${target} PROPERTIES
+        CXX_STANDARD ${standard}
+        CXX_STANDARD_REQUIRED ON
+        CXX_EXTENSIONS OFF)
+    classify_scalar_enable_test_warnings(${target})
+    classify_scalar_enable_test_coverage(${target})
+    add_test(NAME ${target} COMMAND ${target})
+endforeach()

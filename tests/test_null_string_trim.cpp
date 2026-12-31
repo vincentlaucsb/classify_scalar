@@ -28,3 +28,28 @@ TEST_CASE("can preserve exact scalar boundaries") {
     CHECK(classify_scalar::classify_scalar<classify_scalar::ScalarKind, false>("   42  ") == scalar_string);
     CHECK(classify_scalar::classify_scalar<classify_scalar::ScalarKind, false>("42") == scalar_int8);
 }
+
+TEST_CASE("ASCII helpers match scalar boundaries for every byte") {
+    for (int byte = 0; byte < 256; ++byte) {
+        CAPTURE(byte);
+        const char ch = static_cast<char>(byte);
+        const bool space = byte == 32 || (byte >= 9 && byte <= 13);
+        CHECK(classify_scalar::is_ascii_space(ch) == space);
+        CHECK(classify_scalar::is_ascii_digit(ch) == (byte >= 48 && byte <= 57));
+        const char text[] = {ch, '1', ch};
+        const auto span = classify_scalar::trim_ascii(text, text + 3);
+        CHECK(span.first == text + (space ? 1 : 0));
+        CHECK(span.last == text + (space ? 2 : 3));
+    }
+}
+
+TEST_CASE("ASCII trimming handles empty, whitespace and invalid bounds") {
+    const char text[] = " \t\n\v\f\r";
+    const char* end = text + 6;
+    CHECK(classify_scalar::trim_ascii(text, end).first == end);
+    CHECK(classify_scalar::trim_ascii(text, end).last == end);
+    CHECK(classify_scalar::trim_ascii(end, end).first == end);
+    CHECK(classify_scalar::trim_ascii(end, text).first == nullptr);
+    CHECK(classify_scalar::trim_ascii(nullptr, end).last == nullptr);
+    CHECK(classify_scalar::trim_ascii(text, nullptr).first == nullptr);
+}

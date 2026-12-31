@@ -51,6 +51,11 @@ auto trimmed = classify_scalar::classify_scalar("  42  ");       // scalar_int8
 auto exact = classify_scalar::classify_scalar<ScalarKind, false>("  42  ");  // scalar_string
 ```
 
+Use `classify_scalar::trim_ascii(first, last)` to get the same trimmed span
+without parsing a value. Its endpoints borrow the input. Null or reversed
+bounds yield two null pointers. For individual bytes, `classify_scalar::is_ascii_space`
+and `classify_scalar::is_ascii_digit` use the classifier's ASCII tables.
+
 Calling `classify_scalar(...)` without an output policy means classify only.
 Use `output_refs(number, integer, boolean)` when you want built-in parsed values
 stored:
